@@ -2,6 +2,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from agentguard.audit import record_decision
+
 
 @dataclass(frozen=True, slots=True)
 class RequestContext:
@@ -25,7 +27,19 @@ def execute_tool(
     read_document: Callable[[str], str],
 ) -> str:
     if call.name != "read_document":
+        record_decision(
+            actor_id=context.actor_id, tool="unknown_tool",
+            outcome="deny", reason_code="tool_not_allowed",
+        )
         raise PolicyDenied("tool_not_allowed")
     if call.document_id not in context.readable_documents:
+        record_decision(
+            actor_id=context.actor_id, tool="read_document",
+            outcome="deny", reason_code="document_not_allowed",
+        )
         raise PolicyDenied("document_not_allowed")
+    record_decision(
+        actor_id=context.actor_id, tool="read_document",
+        outcome="allow", reason_code="document_allowed",
+    )
     return read_document(call.document_id)
