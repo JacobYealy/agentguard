@@ -36,6 +36,30 @@ Open [the local API docs](http://127.0.0.1:8000/docs), select **POST /ask**, and
 - `agentguard/api.py`: the API and server-controlled demo identity.
 - `tests/test_agentguard.py`: checks the API and proves denied calls never reach the reader.
 
+## Roadmap: local demo to enterprise simulation
+
+**The rule that stays the same:** The model proposes an action. The server checks
+the authenticated actor, requested tool, and exact resource before anything
+reads data or performs an action. The local demo uses a fixed identity in place
+of authentication.
+
+| Stage | What changes | How we know it works |
+| --- | --- | --- |
+| 1. Beginner foundation (current) | One FastAPI service, one mock model, one read-only tool, and two synthetic documents. No credentials, shared memory, or external services. | The handbook is allowed; the restricted report and unknown tools are denied without calling the reader. |
+| 2. Audit decisions (next) | Emit one structured event at the authorization boundary. Add repeat-denial alerts separately, after logging works. | Allow and deny produce one event each; no-tool produces none. No raw prompts, arguments, or document text appear in logs. |
+| 3. Simulate multiple users | Use two test identities with different permissions, then connect a test identity provider and validate identity server-side. Keep answers stateless at first. | A user with access can read a report; another user asking the same question cannot. Revoking access blocks the next request. |
+| 4. Simulate an enterprise deployment | Separate the agent, policy check, and tool service. Add short-lived, scoped service credentials, centralized audit logs, and PR checks. A real model adapter is optional; it gets no direct tool credentials. | A tool rejects requests outside their scope, including cross-tenant access, and refuses to act when authorization cannot be verified. CI runs those checks. |
+
+If persistent memory or answer caching is added, scope it to the user and tenant
+and recheck the current permissions on every source before reuse. Discard entries
+with missing source information. Add a regression test where an authorized user
+reads the report first, then an unauthorized user asks the same question. Repeat
+after access is revoked.
+
+This is a staged lab with synthetic data, not a production deployment. See
+[NIST's Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final)
+for the underlying resource-by-resource authorization principle.
+
 ## Next milestone: audit and alert
 
 Record authorization decisions with a timestamp, trusted actor ID, tool name,
