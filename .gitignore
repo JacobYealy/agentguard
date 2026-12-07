@@ -13,3 +13,6 @@ dist/
 *.key
 *.log
 .DS_Store
+
+# Local audit output
+/audit.jsonl
