@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "formatters": {
+    "plain": {
+      "format": "%(message)s"
+    },
+    "server": {
+      "format": "%(levelname)s: %(message)s"
+    }
+  },
+  "handlers": {
+    "audit": {
+      "class": "logging.StreamHandler",
+      "formatter": "plain",
+      "stream": "ext://sys.stdout"
+    },
+    "server": {
+      "class": "logging.StreamHandler",
+      "formatter": "server",
+      "stream": "ext://sys.stderr"
+    }
+  },
+  "loggers": {
+    "agentguard.audit": {
+      "handlers": [
+        "audit"
+      ],
+      "level": "INFO",
+      "propagate": false
+    },
+    "uvicorn": {
+      "handlers": [
+        "server"
+      ],
+      "level": "INFO",
+      "propagate": false
+    }
+  },
+  "root": {
+    "handlers": [
+      "server"
+    ],
+    "level": "WARNING"
+  }
+}

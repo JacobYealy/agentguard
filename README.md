@@ -15,7 +15,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[test]'
 python -m pytest
-python -m uvicorn agentguard.api:app --host 127.0.0.1
+python -m uvicorn agentguard.api:app --host 127.0.0.1 --log-config logging.json
 ```
 
 On Windows PowerShell, use `py -m venv .venv` then
@@ -36,6 +36,7 @@ Open [the local API docs](http://127.0.0.1:8000/docs), select **POST /ask**, and
 - `agentguard/api.py`: the API and server-controlled demo identity.
 - `tests/test_agentguard.py`: checks the API and proves denied calls never reach the reader.
 
+## Audit decisions and next milestone
 ## Roadmap: local demo to enterprise simulation
 
 **The rule that stays the same:** The model proposes an action. The server checks
@@ -62,9 +63,9 @@ for the underlying resource-by-resource authorization principle.
 
 ## Next milestone: audit and alert
 
-Record authorization decisions with a timestamp, trusted actor ID, tool name,
-outcome, and reason code. Do not log prompt text or document contents. Add a
-test showing that repeat denials trigger an alert, and that allowed calls do not.
+The command above prints one JSON audit event per tool authorization decision to
+standard output. No proposed tool means no audit event. Repeat-denial alerts are
+not implemented; they are the next milestone.
 
 ### First step: define the audit event
 
@@ -72,12 +73,12 @@ Emit one event when the server makes a tool authorization decision, before any
 allowed tool runs. Use the server's UTC clock and trusted actor ID. A decision
 to allow a tool call is not evidence that the tool ran successfully.
 
-Example denied event (synthetic; logging is not implemented yet):
+Example denied event (synthetic):
 
 ```json
 {
   "timestamp": "2026-01-01T12:00:00Z",
-  "actor_id": "demo-user",
+  "actor_id": "demo-reader",
   "tool": "read_document",
   "outcome": "deny",
   "reason_code": "document_not_allowed"
