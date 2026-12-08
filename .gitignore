@@ -13,3 +13,9 @@ dist/
 *.key
 *.log
 .DS_Store
+
+# Local audit output
+/audit.jsonl
+
+# Generated lab passwords, identities, and local policy
+.agentguard-lab/
