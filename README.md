@@ -111,6 +111,60 @@ log, not a production alerting service or a signal of a confirmed attack.
 Replaying the same log emits the same alerts. Invalid rows are counted on
 standard error without repeating their contents.
 
+## Run the three-service Docker Compose lab
+
+Install Docker with Compose v2. Stop the non-container lab first if it is using
+ports 8000 or 8080. From the repository root:
+
+```sh
+docker compose up --build -d
+```
+
+The setup container creates two throwaway users and their grants in local
+Docker volumes. No passwords are included in the image, Git, environment
+variables, or startup logs. Get each password locally when you need it:
+
+```sh
+docker compose run --rm --no-deps setup password reader
+docker compose run --rm --no-deps setup password reviewer
+```
+
+Once Keycloak is ready, use **Authorize** in the [API docs](http://127.0.0.1:8000/docs).
+Select the `openid` scope, keep the client ID `agentguard-docs`, and leave the
+client secret blank. Use a separate browser session for each user. **Read the
+restricted report** returns 200 for `reviewer` and 403 for `reader`. Test
+revocation without signing out:
+
+```sh
+docker compose run --rm --no-deps setup revoke-report
+# Retry with the same reviewer session: the report returns 403; the handbook still works.
+docker compose run --rm --no-deps setup restore-report
+```
+
+```text
+Browser → API → verified identity and document policy → private document service
+          ↓
+       Keycloak (sign-in and signing keys)
+```
+
+The API and Keycloak bind to host loopback. The document service has no
+published port and sits on a separate internal Compose network. The API
+forwards only the allowed document ID, not the incoming token or prompt.
+The document service **does not yet independently verify a scoped service
+grant**. This is a network-separated local lab with synthetic data, not a
+production security boundary. That enforcement is the next milestone.
+
+Use `docker compose down` to stop the stack and keep the demo users and
+grants. To **delete the lab's local users and grants** and start fresh, use
+`docker compose down --volumes` instead. If sign-in is not ready yet, check
+`docker compose logs keycloak`. The beginner Python demo above remains unchanged.
+
+CI starts the Compose stack and runs `python -m lab.smoke_compose` after
+installing the test dependencies. It exercises actual Keycloak sign-in,
+document access and revocation, and the API response when its document service
+is unavailable. Run the same check only against a disposable local lab; it
+briefly stops the document service and changes the demo reviewer's access.
+
 ## Optional: two-user sign-in lab
 
 The beginner entry point above has **no authentication**. Stop it before

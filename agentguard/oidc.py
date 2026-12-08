@@ -1,5 +1,6 @@
 """Opt-in loopback lab: verify Keycloak identity; authorize from a local policy."""
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -46,8 +47,11 @@ def load_permissions(path: Path, subject: str) -> RequestContext:
 
 def create_oidc_app(
     policy_file: Path = Path(".agentguard-lab/permissions.json"),
+    *,
+    jwks_url: str = f"{OIDC_ENDPOINT}/certs",
+    reader: Callable[[str], str] | None = None,
 ) -> FastAPI:
-    keys = jwt.PyJWKClient(f"{OIDC_ENDPOINT}/certs", timeout=2, lifespan=60)
+    keys = jwt.PyJWKClient(jwks_url, timeout=2, lifespan=60)
 
     def signed_in_context(
         token: Annotated[str | None, Depends(oauth2)],
@@ -75,6 +79,7 @@ def create_oidc_app(
 
     app = create_app(
         signed_in_context,
+        reader=reader,
         swagger_ui_init_oauth={"clientId": CLIENT_ID, "usePkceWithAuthorizationCodeGrant": True},
     )
 

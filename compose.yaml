@@ -1,0 +1,66 @@
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  setup:
+    <<: *hardening
+    image: agentguard-lab:local
+    build: .
+    network_mode: none
+    entrypoint: ["python", "-m", "lab.compose_lab"]
+    command: ["init"]
+    volumes:
+      - realm:/var/lib/agentguard/realm
+      - policy:/var/lib/agentguard/policy
+
+  keycloak:
+    <<: *hardening
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--hostname=http://127.0.0.1:8080"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [identity]
+    volumes:
+      - realm:/opt/keycloak/data/import:ro
+
+  documents:
+    <<: *hardening
+    image: agentguard-lab:local
+    build: .
+    command: ["python", "-m", "uvicorn", "agentguard.documents:app", "--host", "0.0.0.0", "--no-access-log"]
+    networks: [tools]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    <<: *hardening
+    image: agentguard-lab:local
+    build: .
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_started
+      documents:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [identity, tools]
+    volumes:
+      - policy:/var/lib/agentguard/policy:ro
+
+networks:
+  identity:
+  tools:
+    internal: true
+
+volumes:
+  realm:
+  policy:
