@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!logging.json
+!agentguard/
+!agentguard/*.py
+!lab/
+!lab/init_lab.py
+!lab/compose_lab.py

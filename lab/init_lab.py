@@ -18,14 +18,7 @@ def write_private(path: Path, value: dict) -> None:
         out.write("\n")
 
 
-def main() -> None:
-    if LAB.exists():
-        raise SystemExit("Lab already initialized; use the existing files.")
-    passwords = {name: getpass(f"New lab-only password for {name}: ")
-                 for name in ("reader", "reviewer")}
-    if min(map(len, passwords.values())) < 12 or len(set(passwords.values())) < 2:
-        raise SystemExit("Use two different throwaway passwords of at least 12 characters.")
-
+def build_lab(passwords: dict[str, str]) -> tuple[dict, dict]:
     users = [
         {
             "id": str(uuid4()), "username": username, "enabled": True,
@@ -70,6 +63,18 @@ def main() -> None:
         for user in users
     }
 
+    return realm, policy
+
+
+def main() -> None:
+    if LAB.exists():
+        raise SystemExit("Lab already initialized; use the existing files.")
+    passwords = {name: getpass(f"New lab-only password for {name}: ")
+                 for name in ("reader", "reviewer")}
+    if min(map(len, passwords.values())) < 12 or len(set(passwords.values())) < 2:
+        raise SystemExit("Use two different throwaway passwords of at least 12 characters.")
+
+    realm, policy = build_lab(passwords)
     LAB.mkdir(mode=0o700)
     (LAB / "import").mkdir(mode=0o700)
     write_private(LAB / "import" / "agentguard-realm.json", realm)
