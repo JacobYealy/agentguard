@@ -48,7 +48,7 @@ def main() -> None:
                 "redirectUris": [f"{API_URL}/docs/oauth2-redirect"],
                 "webOrigins": [API_URL],
                 "attributes": {"pkce.code.challenge.method": "S256"},
-                "defaultClientScopes": [],
+                "defaultClientScopes": ["basic"],  # Keycloak maps the subject here.
                 "optionalClientScopes": [],
                 "protocolMappers": [{
                     "name": "AgentGuard API audience", "protocol": "openid-connect",
