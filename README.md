@@ -2,7 +2,8 @@
 
 A beginner-friendly demo of the authorization boundary between an AI agent and
 its tools. The model can propose an action; trusted server code decides whether
-that action may run. No local model, GPU, API key, or cloud service is required.
+that action may run. No local model, GPU, API key, or cloud service is required. Start with the
+fixed-identity demo, then try the optional two-user sign-in lab.
 
 `Question → mock model → tool proposal → policy check → document reader (only if allowed)`
 
@@ -36,7 +37,6 @@ Open [the local API docs](http://127.0.0.1:8000/docs), select **POST /ask**, and
 - `agentguard/api.py`: the API and server-controlled demo identity.
 - `tests/test_agentguard.py`: checks the API and proves denied calls never reach the reader.
 
-## Audit decisions and next milestone
 ## Roadmap: local demo to enterprise simulation
 
 **The rule that stays the same:** The model proposes an action. The server checks
@@ -46,10 +46,10 @@ of authentication.
 
 | Stage | What changes | How we know it works |
 | --- | --- | --- |
-| 1. Beginner foundation (current) | One FastAPI service, one mock model, one read-only tool, and two synthetic documents. No credentials, shared memory, or external services. | The handbook is allowed; the restricted report and unknown tools are denied without calling the reader. |
-| 2. Audit decisions (next) | Emit one structured event at the authorization boundary. Add repeat-denial alerts separately, after logging works. | Allow and deny produce one event each; no-tool produces none. No raw prompts, arguments, or document text appear in logs. |
-| 3. Simulate multiple users | Use two test identities with different permissions, then connect a test identity provider and validate identity server-side. Keep answers stateless at first. | A user with access can read a report; another user asking the same question cannot. Revoking access blocks the next request. |
-| 4. Simulate an enterprise deployment | Separate the agent, policy check, and tool service. Add short-lived, scoped service credentials, centralized audit logs, and PR checks. A real model adapter is optional; it gets no direct tool credentials. | A tool rejects requests outside their scope, including cross-tenant access, and refuses to act when authorization cannot be verified. CI runs those checks. |
+| 1. Beginner foundation | One FastAPI service, one mock model, one read-only tool, and two synthetic documents. No credentials, shared memory, or external services. | The handbook is allowed; the restricted report and unknown tools are denied without calling the reader. |
+| 2. Audit and alerts | Log authorization decisions and replay the audit log with a separate denial detector. | Allow and deny produce one event each; no-tool produces none. Only repeated denials for the same actor trigger an alert. |
+| 3. Simulate multiple users (current) | Sign in as two local Keycloak users. Verify tokens on the server, load document permissions separately, and keep answers stateless. | A user with access can read a report; another user asking the same question cannot. Revoking access blocks the next request. |
+| 4. Simulate an enterprise deployment | Separate the agent, policy check, and tool service. Add short-lived, scoped service credentials, and centralized audit logs. A real model adapter is optional; it gets no direct tool credentials. | A tool rejects requests outside their scope, including cross-tenant access, and refuses to act when authorization cannot be verified. CI runs those checks. |
 
 If persistent memory or answer caching is added, scope it to the user and tenant
 and recheck the current permissions on every source before reuse. Discard entries
@@ -61,13 +61,12 @@ This is a staged lab with synthetic data, not a production deployment. See
 [NIST's Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final)
 for the underlying resource-by-resource authorization principle.
 
-## Next milestone: audit and alert
+## Audit and alerts
 
 The command above prints one JSON audit event per tool authorization decision to
-standard output. No proposed tool means no audit event. Repeat-denial alerts are
-not implemented; they are the next milestone.
+standard output. No proposed tool means no audit event.
 
-### First step: define the audit event
+### What one decision records
 
 Emit one event when the server makes a tool authorization decision, before any
 allowed tool runs. Use the server's UTC clock and trusted actor ID. A decision
@@ -89,5 +88,77 @@ Use fixed reason codes rather than free-form messages. For unknown tools, record
 a fixed label such as `unknown_tool` instead of logging model-generated input.
 Keep tool arguments and raw prompts out of the event.
 
-This starter uses a fixed demo identity, not real authentication. It is intended
-for loopback use only, uses only synthetic data, and is not production-ready.
+### Try the denial detector locally
+
+Start the API with audit output redirected to a scratch log:
+
+```sh
+python -m uvicorn agentguard.api:app --host 127.0.0.1 --log-config logging.json > audit.jsonl
+```
+
+Send **Read the restricted report** three times within a minute from the local
+API docs, then stop the server and replay the log:
+
+```sh
+python -m agentguard.alerts < audit.jsonl
+```
+
+The detector reports when the same actor reaches three denials in a rolling
+60-second window. Allowed decisions do not count. It alerts again only after
+older denials age out and the actor crosses the threshold again. It never
+changes a policy decision. This is an offline replay of a small, trusted demo
+log, not a production alerting service or a signal of a confirmed attack.
+Replaying the same log emits the same alerts. Invalid rows are counted on
+standard error without repeating their contents.
+
+## Optional: two-user sign-in lab
+
+The beginner entry point above has **no authentication**. Stop it before
+starting this separate entry point. The lab uses a real, local Keycloak
+provider but is still a loopback-only demo, not a production deployment.
+
+1. Install the Python dependencies with `python -m pip install -e '.[oidc]'`
+   (or use the test installation above). Run `python -m lab.init_lab` and
+   enter two different throwaway passwords. The generated realm and policy
+   are under the ignored `.agentguard-lab/` directory. Do not reuse real
+   passwords or commit the generated files.
+2. Download the [Keycloak 26.8.2 server archive](https://github.com/keycloak/keycloak/releases/tag/26.8.2)
+   and unpack it. Install Java 21 if needed. In a fresh Keycloak directory,
+   copy `.agentguard-lab/import/agentguard-realm.json` into `data/import/`
+   (create that directory if needed). From the Keycloak directory run:
+
+   ```sh
+   bin/kc.sh start-dev --import-realm --http-host=127.0.0.1 --hostname=http://127.0.0.1:8080
+   ```
+
+   On Windows use `bin\kc.bat`. Keep both servers bound to loopback. If
+   repeating the demo with new users, use a fresh Keycloak directory:
+   startup import skips a realm that already exists.
+3. From the AgentGuard repository, start the authenticated API:
+
+   ```sh
+   python -m uvicorn agentguard.oidc:create_oidc_app --factory --host 127.0.0.1 --log-config logging.json --no-access-log
+   ```
+
+4. In [the API docs](http://127.0.0.1:8000/docs), try **POST /ask** without
+   signing in (401). Open **Authorize**, keep client ID `agentguard-docs`,
+   leave the client secret blank, select `openid`, and sign in as
+   `reader`. Ask **Read the restricted report** (403), then **Read the
+   handbook** (200). In a separate private browser session, sign in as
+   `reviewer` and ask for the report (200). Separate sessions prevent
+   Keycloak from silently reusing the first user's sign-in.
+5. In `.agentguard-lab/permissions.json`, remove only `"restricted_report"`
+   from the reviewer entry. Without signing out, ask for the report again
+   (403). The handbook still works (200). Restore the entry to repeat the demo.
+   When done, stop both services and remove the throwaway files and Keycloak
+   dev data if you no longer need them.
+
+Keycloak authenticates the user. FastAPI verifies the signature, issuer,
+audience, client, token type, and expiry, then looks up the verified subject in
+the current server-owned file. Client- or token-supplied roles do not grant
+access. There is no answer cache, session memory, or model access to credentials.
+The audit log records the server's decision, not prompts, documents, or tokens.
+
+GitHub Actions runs pytest on Python 3.11 and 3.12. The automated token tests use
+ephemeral signing keys and stub the key fetch; follow the walkthrough above to
+exercise the actual sign-in and Keycloak key endpoint.
