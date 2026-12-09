@@ -34,8 +34,9 @@ def wait_for_provider() -> dict:
     raise RuntimeError("Keycloak did not become ready")
 
 
-def sign_in(username: str, config: dict) -> dict:
-    password = compose("run", "--rm", "-T", "--no-deps", "setup", "password", username)
+def sign_in(username: str, config: dict, *, password: str | None = None) -> dict:
+    if password is None:
+        password = compose("run", "--rm", "-T", "--no-deps", "setup", "password", username)
     verifier, state = secrets.token_urlsafe(40), secrets.token_urlsafe()
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
     challenge = challenge.rstrip(b"=").decode()

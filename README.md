@@ -179,6 +179,56 @@ its document service is unavailable. Unit tests check that wrong-scope, expired,
 and unverifiable grants never reach the document reader. Run the same check only against a disposable local lab; it
 briefly stops the document service and changes the demo reviewer's access.
 
+## Run the local Kubernetes lab
+
+Install Docker, [kind v0.33.0](https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0),
+and a `kubectl` compatible with Kubernetes 1.36. Stop the Compose lab first
+so ports 8000 and 8080 are free for the local sign-in check.
+
+```sh
+python -m pip install -e '.[test]'
+python -m lab.kind_lab up
+python -m lab.kind_lab check
+python -m lab.kind_lab down
+```
+
+`up` creates a dedicated local cluster with a pinned node image and an
+isolated kubeconfig, builds and loads the app image, deploys the three services,
+and measures the before/after network result. `check` reruns the policy test
+and signs in to Keycloak through temporary loopback port forwards. `down`
+deletes only this lab cluster and its synthetic credentials. The script
+doesn't use your current Kubernetes context. No paid infrastructure is needed.
+
+| Check | Expected |
+| --- | --- |
+| Unrelated pod before applying policy | Resolves the document service and receives HTTP 200 from its health endpoint |
+| Same pod after applying policy | Resolves the same Service IP but the TCP connection times out |
+| API pod on the allowed route | HTTP 200 for health; HTTP 401 when reading without a service grant |
+| Real Keycloak sign-in | Reader gets 403; the two authorized users get their own tenant's report |
+
+All services are ClusterIP only. The lab uses restricted Pod Security,
+non-root workloads, no automatic service account tokens, readiness probes,
+and default-deny ingress and egress with explicit DNS and API flows.
+The document service has the verification key but not the signing key.
+The positive and negative tests verify that kind's default networking
+enforces these policies. Network reachability and document authorization are
+separate controls.
+
+For a manual demo, run the following port forwards in separate terminals
+and visit [the API docs](http://127.0.0.1:8000/docs). Get the generated
+lab-only password with `python -m lab.kind_lab password reviewer`.
+Stop these forwards before running `check`.
+
+```sh
+kubectl --kubeconfig .agentguard-kind/kubeconfig -n agentguard-lab port-forward svc/api 8000:8000
+kubectl --kubeconfig .agentguard-kind/kubeconfig -n agentguard-lab port-forward svc/keycloak 8080:8080
+```
+
+These are disposable, single-node examples, not a production deployment.
+Kubernetes Secrets here are local lab storage, not a claim of encryption at
+rest or managed secret rotation. CI repeats the cluster checks and removes
+the cluster afterward; registry publishing and release deployment are separate.
+
 ## Optional: two-user sign-in lab
 
 The beginner entry point above has **no authentication**. Stop it before

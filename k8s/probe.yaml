@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: unrelated-probe
+  namespace: agentguard-lab
+  labels:
+    app: unrelated-probe
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: probe
+      image: agentguard-lab:kind
+      imagePullPolicy: Never
+      command: ["python", "-c", "import time; time.sleep(600)"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]

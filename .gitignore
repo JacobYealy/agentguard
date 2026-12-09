@@ -19,3 +19,6 @@ dist/
 
 # Generated lab passwords, identities, and local policy
 .agentguard-lab/
+
+# Local kind client credentials
+.agentguard-kind/
