@@ -19,7 +19,6 @@ NAME = "agentguard-lab"
 CONTEXT = "kind-agentguard-lab"
 NODE = "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed"
 APP_IMAGE = "agentguard-lab:kind"
-KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak:26.8.2"
 PROBE_SCRIPT = """
 import http.client
 import socket
@@ -113,9 +112,8 @@ def up() -> None:
     run("kind", "create", "cluster", "--name", NAME, "--kubeconfig", str(CONFIG),
         "--image", NODE, "--wait", "180s")
     CONFIG.chmod(0o600)
-    run("docker", "build", "-t", APP_IMAGE, ".")
-    run("docker", "pull", KEYCLOAK_IMAGE)
-    run("kind", "load", "docker-image", APP_IMAGE, KEYCLOAK_IMAGE, "--name", NAME)
+    run("docker", "build", "--provenance=false", "-t", APP_IMAGE, ".")
+    run("kind", "load", "docker-image", APP_IMAGE, "--name", NAME)
     kube("apply", "-f", "k8s/namespace.yaml")
     install_secrets()
     kube("apply", "-f", "k8s/workloads.yaml")
