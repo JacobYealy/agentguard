@@ -17,7 +17,9 @@ REALM_FILE = Path("/var/lib/agentguard/realm/agentguard-realm.json")
 USERS = ("reader", "reviewer", "partner")
 
 
-def generate_keys() -> None:
+def generate_keys(private_path: Path | None = None, public_path: Path | None = None) -> None:
+    private_path = private_path or PRIVATE_KEY_FILE
+    public_path = public_path or PUBLIC_KEY_FILE
     key = Ed25519PrivateKey.generate()
     private = key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
@@ -26,18 +28,13 @@ def generate_keys() -> None:
     public = key.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
     )
-    with os.fdopen(os.open(PRIVATE_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+    with os.fdopen(os.open(private_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
         out.write(private)
-    with PUBLIC_KEY_FILE.open("xb") as out:
+    with public_path.open("xb") as out:
         out.write(public)
 
 
-def initialize() -> None:
-    files = (REALM_FILE, POLICY_FILE, PRIVATE_KEY_FILE, PUBLIC_KEY_FILE)
-    if all(path.is_file() for path in files):
-        return
-    if any(path.exists() for path in files):
-        raise SystemExit("Lab volumes are incomplete. See the README for a clean reset.")
+def build_scoped_lab() -> tuple[dict, dict]:
     realm, _ = build_lab({username: token_urlsafe(24) for username in USERS})
     policy = {
         user["id"]: {
@@ -47,6 +44,16 @@ def initialize() -> None:
         }
         for user in realm["users"]
     }
+    return realm, policy
+
+
+def initialize() -> None:
+    files = (REALM_FILE, POLICY_FILE, PRIVATE_KEY_FILE, PUBLIC_KEY_FILE)
+    if all(path.is_file() for path in files):
+        return
+    if any(path.exists() for path in files):
+        raise SystemExit("Lab volumes are incomplete. See the README for a clean reset.")
+    realm, policy = build_scoped_lab()
     generate_keys()
     write_private(REALM_FILE, realm)
     write_private(POLICY_FILE, policy)
