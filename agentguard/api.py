@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentguard.demo import DEMO_CONTEXT, propose_tool_call, read_document
-from agentguard.policy import PolicyDenied, RequestContext, execute_tool
+from agentguard.policy import PolicyDenied, RequestContext, ToolCall, execute_tool
 
 
 class DocumentUnavailable(Exception):
@@ -27,6 +27,7 @@ def create_app(
     request_context: Callable[..., RequestContext] = demo_context,
     *,
     reader: Callable[[str], str] | None = None,
+    scoped_reader: Callable[[RequestContext, ToolCall], str] | None = None,
     swagger_ui_init_oauth: dict[str, str | bool] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="AgentGuard", swagger_ui_init_oauth=swagger_ui_init_oauth)
@@ -39,8 +40,13 @@ def create_app(
         call = propose_tool_call(request.question)
         if call is None:
             return {"status": "no_tool"}
+        def read_allowed(document_id: str) -> str:
+            if scoped_reader is not None:
+                return scoped_reader(context, call)
+            return (reader or read_document)(document_id)
+
         try:
-            result = execute_tool(call, context, reader or read_document)
+            result = execute_tool(call, context, read_allowed)
         except PolicyDenied as exc:
             raise HTTPException(status_code=403, detail="Tool call denied") from exc
         except DocumentUnavailable as exc:

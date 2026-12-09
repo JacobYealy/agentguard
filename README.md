@@ -120,20 +120,23 @@ ports 8000 or 8080. From the repository root:
 docker compose up --build -d
 ```
 
-The setup container creates two throwaway users and their grants in local
-Docker volumes. No passwords are included in the image, Git, environment
-variables, or startup logs. Get each password locally when you need it:
+The setup container creates three throwaway accounts and a service signing key
+in local Docker volumes. No passwords or keys are included in the image, Git,
+environment variables, or startup logs. Get each password locally when you need it:
 
 ```sh
 docker compose run --rm --no-deps setup password reader
 docker compose run --rm --no-deps setup password reviewer
+docker compose run --rm --no-deps setup password partner
 ```
 
 Once Keycloak is ready, use **Authorize** in the [API docs](http://127.0.0.1:8000/docs).
 Select the `openid` scope, keep the client ID `agentguard-docs`, and leave the
 client secret blank. Use a separate browser session for each user. **Read the
-restricted report** returns 200 for `reviewer` and 403 for `reader`. Test
-revocation without signing out:
+restricted report** returns 200 for the Coastal `reviewer`, 403 for the Coastal
+`reader`, and 200 for the Inland `partner` with a **different report**. Both
+tenants use the same document ID; the server chooses the tenant from trusted
+policy, not the prompt. Test revocation without signing out:
 
 ```sh
 docker compose run --rm --no-deps setup revoke-report
@@ -142,27 +145,38 @@ docker compose run --rm --no-deps setup restore-report
 ```
 
 ```text
-Browser → API → verified identity and document policy → private document service
-          ↓
-       Keycloak (sign-in and signing keys)
+Browser → API (identity + current tenant policy) → signed grant → document service
+              ↑                                                  ↓
+         Keycloak sign-in                         verify grant → read tenant record
 ```
 
 The API and Keycloak bind to host loopback. The document service has no
 published port and sits on a separate internal Compose network. The API
-forwards only the allowed document ID, not the incoming token or prompt.
-The document service **does not yet independently verify a scoped service
-grant**. This is a network-separated local lab with synthetic data, not a
-production security boundary. That enforcement is the next milestone.
+mints an Ed25519-signed, 20-second bearer grant only after authorizing the
+tool call. It passes only the tenant, document ID, and service grant, never
+the incoming identity token or prompt. The document service has only the
+verification key and checks type, signature, issuer, audience, actor, time,
+tenant, tool, and exact document before storage access. It denies missing,
+expired, or out-of-scope grants even on the private network.
+
+Revocation stops new grants on the next API request. An already issued grant
+can remain usable for its remaining lifetime (at most 20 seconds): the service
+verifies offline and does not enforce single use. This doesn't undo completed
+reads. The lab uses loopback and a private Docker network, not production
+TLS, managed key rotation, or centralized replay detection.
 
 Use `docker compose down` to stop the stack and keep the demo users and
-grants. To **delete the lab's local users and grants** and start fresh, use
+grants and key pair. This version uses new scoped volumes; users and passwords
+from the previous Compose lab are not carried over. To **delete this version's
+local users, grants, and keys** and start fresh, use
 `docker compose down --volumes` instead. If sign-in is not ready yet, check
 `docker compose logs keycloak`. The beginner Python demo above remains unchanged.
 
 CI starts the Compose stack and runs `python -m lab.smoke_compose` after
 installing the test dependencies. It exercises actual Keycloak sign-in,
-document access and revocation, and the API response when its document service
-is unavailable. Run the same check only against a disposable local lab; it
+tenant-specific reads, key separation, revocation, and the API response when
+its document service is unavailable. Unit tests check that wrong-scope, expired,
+and unverifiable grants never reach the document reader. Run the same check only against a disposable local lab; it
 briefly stops the document service and changes the demo reviewer's access.
 
 ## Optional: two-user sign-in lab

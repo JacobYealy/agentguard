@@ -9,6 +9,7 @@ from agentguard.audit import record_decision
 class RequestContext:
     actor_id: str
     readable_documents: frozenset[str]
+    tenant_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

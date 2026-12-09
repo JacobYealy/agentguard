@@ -11,8 +11,10 @@ services:
     entrypoint: ["python", "-m", "lab.compose_lab"]
     command: ["init"]
     volumes:
-      - realm:/var/lib/agentguard/realm
-      - policy:/var/lib/agentguard/policy
+      - scoped-realm:/var/lib/agentguard/realm
+      - scoped-policy:/var/lib/agentguard/policy
+      - scoped-signing:/var/lib/agentguard/signing
+      - scoped-verification:/var/lib/agentguard/verification
 
   keycloak:
     <<: *hardening
@@ -25,7 +27,7 @@ services:
       - "127.0.0.1:8080:8080"
     networks: [identity]
     volumes:
-      - realm:/opt/keycloak/data/import:ro
+      - scoped-realm:/opt/keycloak/data/import:ro
 
   documents:
     <<: *hardening
@@ -33,6 +35,8 @@ services:
     build: .
     command: ["python", "-m", "uvicorn", "agentguard.documents:app", "--host", "0.0.0.0", "--no-access-log"]
     networks: [tools]
+    volumes:
+      - scoped-verification:/var/lib/agentguard/verification:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
       interval: 2s
@@ -54,7 +58,8 @@ services:
       - "127.0.0.1:8000:8000"
     networks: [identity, tools]
     volumes:
-      - policy:/var/lib/agentguard/policy:ro
+      - scoped-policy:/var/lib/agentguard/policy:ro
+      - scoped-signing:/var/lib/agentguard/signing:ro
 
 networks:
   identity:
@@ -62,5 +67,7 @@ networks:
     internal: true
 
 volumes:
-  realm:
-  policy:
+  scoped-realm:
+  scoped-policy:
+  scoped-signing:
+  scoped-verification:

@@ -11,7 +11,8 @@ from fastapi.security import OAuth2AuthorizationCodeBearer
 
 from agentguard.api import create_app
 from agentguard.demo import DOCUMENTS
-from agentguard.policy import RequestContext
+from agentguard.grants import TENANTS
+from agentguard.policy import RequestContext, ToolCall
 
 ISSUER = "http://127.0.0.1:8080/realms/agentguard"
 CLIENT_ID = "agentguard-docs"
@@ -25,15 +26,25 @@ oauth2 = OAuth2AuthorizationCodeBearer(
 )
 
 
-def load_permissions(path: Path, subject: str) -> RequestContext:
+def load_permissions(path: Path, subject: str, *, require_tenant: bool = False) -> RequestContext:
     # Re-read trusted server policy every time. Losing access takes effect on
     # the next request, even when the caller still has a valid access token.
+    tenant = None
     try:
         acl = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(acl, dict):
             raise ValueError("Expected a subject-to-documents mapping")
         if subject in acl:
-            allowed = acl[subject]
+            entry = acl[subject]
+            if require_tenant:
+                if not isinstance(entry, dict):
+                    raise ValueError("Expected tenant-scoped policy")
+                tenant = entry.get("tenant")
+                if not isinstance(tenant, str) or tenant not in TENANTS:
+                    raise ValueError("Expected a known tenant")
+                allowed = entry.get("documents")
+            else:
+                allowed = entry
             if not isinstance(allowed, list) or any(
                 not isinstance(doc, str) or doc not in DOCUMENTS for doc in allowed
             ):
@@ -42,14 +53,14 @@ def load_permissions(path: Path, subject: str) -> RequestContext:
             raise HTTPException(status_code=403, detail="User has no application access")
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="Policy unavailable") from exc
-    return RequestContext(subject, frozenset(allowed))
+    return RequestContext(subject, frozenset(allowed), tenant)
 
 
 def create_oidc_app(
     policy_file: Path = Path(".agentguard-lab/permissions.json"),
     *,
     jwks_url: str = f"{OIDC_ENDPOINT}/certs",
-    reader: Callable[[str], str] | None = None,
+    scoped_reader: Callable[[RequestContext, ToolCall], str] | None = None,
 ) -> FastAPI:
     keys = jwt.PyJWKClient(jwks_url, timeout=2, lifespan=60)
 
@@ -75,11 +86,11 @@ def create_oidc_app(
             raise HTTPException(status_code=503, detail="Sign-in service unavailable") from exc
         except (jwt.PyJWTError, ValueError, TypeError) as exc:
             raise invalid from exc
-        return load_permissions(policy_file, subject)
+        return load_permissions(policy_file, subject, require_tenant=scoped_reader is not None)
 
     app = create_app(
         signed_in_context,
-        reader=reader,
+        scoped_reader=scoped_reader,
         swagger_ui_init_oauth={"clientId": CLIENT_ID, "usePkceWithAuthorizationCodeGrant": True},
     )
 

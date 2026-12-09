@@ -13,6 +13,8 @@ COPY lab/init_lab.py lab/compose_lab.py ./lab/
 COPY logging.json ./
 # A fresh Docker volume copies these directories and their ownership.
 RUN install -d -m 0700 -o 1000 -g 0 /var/lib/agentguard/realm /var/lib/agentguard/policy \
-    && touch /var/lib/agentguard/realm/.volume-seed /var/lib/agentguard/policy/.volume-seed
+        /var/lib/agentguard/signing /var/lib/agentguard/verification \
+    && touch /var/lib/agentguard/realm/.volume-seed /var/lib/agentguard/policy/.volume-seed \
+        /var/lib/agentguard/signing/.volume-seed /var/lib/agentguard/verification/.volume-seed
 USER 1000:0
 CMD ["python", "-m", "uvicorn", "agentguard.compose:create_compose_app", "--factory", "--host", "0.0.0.0", "--log-config", "logging.json", "--no-access-log"]
