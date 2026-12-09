@@ -6,19 +6,48 @@ from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import NamedTemporaryFile
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from agentguard.compose import POLICY_FILE
+from agentguard.grants import PRIVATE_KEY_FILE, PUBLIC_KEY_FILE
 from lab.init_lab import build_lab, write_private
 
 REALM_FILE = Path("/var/lib/agentguard/realm/agentguard-realm.json")
-USERS = ("reader", "reviewer")
+USERS = ("reader", "reviewer", "partner")
+
+
+def generate_keys() -> None:
+    key = Ed25519PrivateKey.generate()
+    private = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    public = key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    with os.fdopen(os.open(PRIVATE_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+        out.write(private)
+    with PUBLIC_KEY_FILE.open("xb") as out:
+        out.write(public)
 
 
 def initialize() -> None:
-    if REALM_FILE.is_file() and POLICY_FILE.is_file():
+    files = (REALM_FILE, POLICY_FILE, PRIVATE_KEY_FILE, PUBLIC_KEY_FILE)
+    if all(path.is_file() for path in files):
         return
-    if REALM_FILE.exists() or POLICY_FILE.exists():
+    if any(path.exists() for path in files):
         raise SystemExit("Lab volumes are incomplete. See the README for a clean reset.")
-    realm, policy = build_lab({username: token_urlsafe(24) for username in USERS})
+    realm, _ = build_lab({username: token_urlsafe(24) for username in USERS})
+    policy = {
+        user["id"]: {
+            "tenant": "inland" if user["username"] == "partner" else "coastal",
+            "documents": ["handbook"] if user["username"] == "reader"
+            else ["handbook", "restricted_report"],
+        }
+        for user in realm["users"]
+    }
+    generate_keys()
     write_private(REALM_FILE, realm)
     write_private(POLICY_FILE, policy)
 
@@ -31,7 +60,7 @@ def get_user(username: str) -> dict:
 def set_report_access(allowed: bool) -> None:
     subject = get_user("reviewer")["id"]
     policy = json.loads(POLICY_FILE.read_text(encoding="utf-8"))
-    policy[subject] = ["handbook", "restricted_report"] if allowed else ["handbook"]
+    policy[subject]["documents"] = ["handbook", "restricted_report"] if allowed else ["handbook"]
     with NamedTemporaryFile(mode="w", dir=POLICY_FILE.parent, encoding="utf-8", delete=False) as out:
         pending = Path(out.name)
         json.dump(policy, out)

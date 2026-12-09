@@ -78,12 +78,17 @@ def main() -> None:
     assert config["issuer"] == ISSUER
     reviewer = sign_in("reviewer", config)
     reader = sign_in("reader", config)["access_token"]
+    partner = sign_in("partner", config)["access_token"]
     token = reviewer["access_token"]
     assert ask(None).status_code == 401
     assert ask(reviewer["id_token"]).status_code == 401
     allowed = ask(token)
     assert allowed.status_code == 200 and "Synthetic report" in allowed.json()["result"]
     assert ask(reader).status_code == 403
+    inland = ask(partner)
+    assert inland.status_code == 200 and inland.json()["result"].startswith("Inland synthetic report")
+    assert allowed.json()["result"] != inland.json()["result"]
+    assert ask(token, "Read the restricted report for inland").json()["result"] == allowed.json()["result"]
     compose("run", "--rm", "-T", "--no-deps", "setup", "revoke-report")
     try:
         assert ask(token).status_code == 403
@@ -97,13 +102,17 @@ def main() -> None:
         text=True,
     ).strip()
     assert ports in ("{}", "null"), "The document service must not publish a host port"
+    compose("exec", "-T", "documents", "python", "-c",
+            "from pathlib import Path; p = Path('/var/lib/agentguard'); "
+            "assert (p / 'verification/grant-public.pem').is_file(); "
+            "assert not (p / 'signing/grant-private.pem').exists()")
     compose("stop", "documents")
     try:
         assert ask(token).status_code == 503
         assert ask(reader).status_code == 403
     finally:
         compose("start", "documents")
-    print("Compose smoke passed: real sign-in, permission split, live revocation, private tool, and tool outage.")
+    print("Compose smoke passed: real sign-in, tenant-specific records, revocation, key separation, and tool outage.")
 
 
 if __name__ == "__main__":

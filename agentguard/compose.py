@@ -3,24 +3,40 @@ import json
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlencode
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from fastapi import FastAPI
 
 from agentguard.api import DocumentUnavailable
+from agentguard.grants import PRIVATE_KEY_FILE, GrantUnavailable, issue
 from agentguard.oidc import create_oidc_app
+from agentguard.policy import RequestContext, ToolCall
 
 POLICY_FILE = Path("/var/lib/agentguard/policy/permissions.json")
 INTERNAL_JWKS = "http://keycloak:8080/realms/agentguard/protocol/openid-connect/certs"
 DOCUMENT_URL = "http://documents:8000/document"
-opener = build_opener(ProxyHandler({}))
 
 
-def read_remote_document(document_id: str) -> str:
-    """Send only the allowed document ID, not the user's token or question."""
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Never pass a service credential to an address picked by a response.
+        return None
+
+
+opener = build_opener(ProxyHandler({}), NoRedirect())
+
+
+def read_remote_document(context: RequestContext, call: ToolCall) -> str:
+    """Send the scoped service grant, never the browser token or prompt."""
     try:
-        url = f"{DOCUMENT_URL}?{urlencode({'document_id': document_id})}"
-        with opener.open(url, timeout=2) as response:
+        tenant = context.tenant_id
+        if tenant is None:
+            raise ValueError("Missing tenant scope")
+        grant = issue(PRIVATE_KEY_FILE, actor=context.actor_id, tenant=tenant,
+                      tool=call.name, document=call.document_id)
+        query = urlencode({"tenant_id": tenant, "document_id": call.document_id})
+        request = Request(f"{DOCUMENT_URL}?{query}", headers={"Authorization": f"Bearer {grant}"})
+        with opener.open(request, timeout=2) as response:
             body = response.read(8193)
         if len(body) > 8192:
             raise ValueError("Unexpected document size")
@@ -28,11 +44,11 @@ def read_remote_document(document_id: str) -> str:
         if not isinstance(value, dict) or not isinstance(value.get("text"), str):
             raise ValueError("Unexpected document response")
         return value["text"]
-    except (URLError, OSError, ValueError) as exc:
+    except (URLError, OSError, ValueError, GrantUnavailable) as exc:
         raise DocumentUnavailable from exc
 
 
 def create_compose_app() -> FastAPI:
     # The browser-facing issuer claim stays on 127.0.0.1. Only the internal key
     # lookup uses the Compose network name. No token claim picks the key URL.
-    return create_oidc_app(POLICY_FILE, jwks_url=INTERNAL_JWKS, reader=read_remote_document)
+    return create_oidc_app(POLICY_FILE, jwks_url=INTERNAL_JWKS, scoped_reader=read_remote_document)
