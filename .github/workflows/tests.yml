@@ -15,8 +15,10 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e '.[test]'
@@ -26,8 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - run: python -m pip install -e '.[test]'
@@ -40,27 +44,42 @@ jobs:
 
   kind:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - run: python -m pip install -e '.[test]'
       - name: Install pinned kind and kubectl
+        run: bash scripts/install-kind-ci.sh
+      - name: Push candidate to a disposable loopback registry
+        id: image
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/kind-bin"
-          cd "$RUNNER_TEMP/kind-bin"
-          curl --fail --silent --show-error --location --retry 2 \
-            https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 -o kind
-          curl --fail --silent --show-error --location --retry 2 \
-            https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl -o kubectl
-          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum --check
-          echo "8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45abdd05a  kubectl" | sha256sum --check
-          chmod +x kind kubectl
-          echo "$RUNNER_TEMP/kind-bin" >> "$GITHUB_PATH"
-      - run: python -m lab.kind_lab up
+          docker run -d --rm --name agentguard-ci-registry -p 127.0.0.1::5000 \
+            registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5
+          host=$(docker port agentguard-ci-registry 5000/tcp)
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 "http://$host/v2/"
+          repo="$host/agentguard"
+          docker build --provenance=false --tag "$repo:ci" .
+          bash scripts/scan-image-ci.sh "$repo:ci"
+          digest=$(bash scripts/push-image-ci.sh "$repo:ci")
+          # Remove the mutable local tag so the next step takes the digest path.
+          docker image rm "$repo:ci"
+          printf 'reference=%s@%s\nrepository=%s\n' "$repo" "$digest" "$repo" >> "$GITHUB_OUTPUT"
+      - name: Load the exact candidate digest in kind
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+        run: python -m lab.kind_lab up --image "$IMAGE"
       - run: python -m lab.kind_lab check
+      - name: Promote only the tested digest in the temporary registry
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+          REPO: ${{ steps.image.outputs.repository }}
+        run: bash scripts/promote-image-ci.sh "$IMAGE" "$REPO:v0.0.0"
       - name: Show pod diagnostics on failure
         if: failure()
         run: |
@@ -70,3 +89,9 @@ jobs:
           fi
       - if: always()
         run: python -m lab.kind_lab down
+      - name: Stop the temporary registry
+        if: always()
+        run: |
+          if docker container inspect agentguard-ci-registry >/dev/null 2>&1; then
+            docker stop agentguard-ci-registry
+          fi

@@ -229,6 +229,59 @@ Kubernetes Secrets here are local lab storage, not a claim of encryption at
 rest or managed secret rotation. CI repeats the cluster checks and removes
 the cluster afterward; registry publishing and release deployment are separate.
 
+## Release pipeline: build once, verify by digest
+
+Pull requests have read-only GitHub permissions. CI builds one AgentGuard
+image, scans it, and pushes it only to a temporary, loopback-only registry on
+the GitHub runner. The Kubernetes job pulls by digest, runs the live sign-in,
+tenant authorization, and network checks, and tests promotion in that same
+temporary registry. No GitHub package or Git tag is created by PR checks.
+
+After normal review and green checks on `main`, a maintainer can choose to push
+a new `vMAJOR.MINOR.PATCH` Git tag from `main`. This is a separate release action:
+
+1. Build one Linux AMD64 app image for both the API and document service. Keycloak
+   stays a separate upstream image. Trivy blocks fixable high or critical
+   vulnerabilities in the app image; it does not certify the image is safe.
+2. Publish a candidate to `ghcr.io/jacobyealy/agentguard` using the built-in
+   workflow token. Verify provenance for the exact image digest, source
+   commit and tag, and this repository's release workflow.
+3. Pull that exact digest into a disposable kind cluster without rebuilding.
+   Run the same live authorization and network checks. Only after the checks
+   and teardown pass, apply the version tag and confirm it resolves to that
+   digest. The Actions summary records the tested reference.
+
+No separate Docker Hub account, personal token, or hosted Kubernetes cluster
+is needed. GHCR stores the image but does not run the app. A newly published
+package starts private even though this repository is public. The workflow
+does not change package visibility or claim anonymous access. A failed run
+may leave a candidate in GHCR, but it will not promote a failed candidate.
+Use a fresh version for a different digest; don't move existing tags.
+
+### Re-run or roll back the disposable lab
+
+On a compatible Linux AMD64 machine, copy the **verified SHA-256 reference**
+from a successful release run, not just the version tag. You need read access
+to the package and GitHub CLI authentication for provenance verification.
+With one release, the following is a redeploy rehearsal. A rollback needs a
+second, earlier known-good release. This recreates the lab and its synthetic
+data; it does not change Git history or roll back a production deployment.
+
+```sh
+IMAGE='ghcr.io/jacobyealy/agentguard@sha256:REPLACE_WITH_VERIFIED_DIGEST'
+RELEASE_REF='refs/tags/REPLACE_WITH_RELEASE_TAG'
+gh attestation verify "oci://$IMAGE" --repo JacobYealy/agentguard \
+  --signer-workflow JacobYealy/agentguard/.github/workflows/release.yml \
+  --source-ref "$RELEASE_REF" --deny-self-hosted-runners
+python -m lab.kind_lab down
+python -m lab.kind_lab up --image "$IMAGE"
+python -m lab.kind_lab check
+python -m lab.kind_lab down
+```
+
+Stop if provenance verification fails. A digest identifies the image,
+provenance identifies its build, and live checks show what that image did.
+
 ## Optional: two-user sign-in lab
 
 The beginner entry point above has **no authentication**. Stop it before
