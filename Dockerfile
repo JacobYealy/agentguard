@@ -1,11 +1,17 @@
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim-trixie AS base
+# The upstream Python image can lag published Debian security updates.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM base AS builder
 WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY agentguard/ ./agentguard/
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir '.[oidc]'
 
-FROM python:3.12-slim
+FROM base
 ENV PATH="/opt/venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
