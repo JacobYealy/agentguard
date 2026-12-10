@@ -6,11 +6,32 @@ short-lived grant, and Kubernetes controls which workloads can connect to it.
 
 ## Follow along without installing anything
 
-Open the [passing Kubernetes job on main](https://github.com/JacobYealy/agentguard/actions/runs/48558704116/job/149194861783).
-Under **Run python -m lab.kind_lab check**, look for the network and sign-in
-results below. The job also exercises the before-policy connection in
-**Load the exact candidate digest in kind**. These checks used a disposable
-container registry and cluster; the job is not a hosted demo.
+### Results from the live checks
+
+The [Kubernetes job on main](https://github.com/JacobYealy/agentguard/actions/runs/48558704116/job/149194861783)
+passed at commit `a6a24bf`. The job used a temporary container registry and
+cluster. GitHub requires sign-in for the full logs, so the relevant evidence
+is here:
+
+- **Allowed (HTTP 200):** The Coastal reviewer and Inland partner each got
+  their own tenant's synthetic report. The test asserted the returned text.
+- **Denied (HTTP 403):** The signed-in reader asked for the same report, but
+  the API denied the request. This result was asserted in the sign-in check.
+- **Connection blocked:** The unrelated pod could reach the service before
+  applying network policy. Afterward it still resolved the service address,
+  but could no longer connect.
+
+Selected lines from the setup and live check logs (timestamps removed):
+
+```text
+Baseline: unrelated pod resolved the service and received HTTP 200.
+Policy: unrelated pod resolved the same service, but TCP was blocked.
+API path: HTTP 200 on health; document read without a grant returns 401.
+Real Keycloak sign-in: reader denied; both reviewers read only their tenant's report.
+```
+
+The service's HTTP 401 is a separate result: even on an allowed network path,
+a caller still needs a valid document grant.
 
 | Time | What to show | What it proves |
 | --- | --- | --- |
