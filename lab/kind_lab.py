@@ -2,6 +2,7 @@
 import argparse
 import base64
 import json
+import re
 import subprocess
 import time
 from contextlib import contextmanager
@@ -104,7 +105,30 @@ def check_network(*, baseline: bool) -> None:
         kube("delete", "-f", "k8s/probe.yaml", "--ignore-not-found", "--timeout=30s")
 
 
-def up() -> None:
+def digest_reference(value: str) -> str:
+    """Require a registry-qualified immutable reference, never a moving tag."""
+    if not re.fullmatch(r"[a-z0-9.-]+(?::[0-9]+)?/[a-z0-9_./-]+@sha256:[0-9a-f]{64}", value):
+        raise argparse.ArgumentTypeError("expected registry/repository@sha256:<64 lowercase hex characters>")
+    return value
+
+
+def stage_image(image: str | None) -> None:
+    if image is None:
+        run("docker", "build", "--provenance=false", "-t", APP_IMAGE, ".")
+    else:
+        # Pull the exact registry manifest. The fresh cluster uses a local alias
+        # and imagePullPolicy: Never, so no pod can pull different bytes by tag.
+        run("docker", "pull", image)
+        run("docker", "image", "tag", image, APP_IMAGE)
+        expected = run("docker", "image", "inspect", "--format={{.Id}}", image, capture=True)
+        actual = run("docker", "image", "inspect", "--format={{.Id}}", APP_IMAGE, capture=True)
+        if not expected or actual != expected:
+            raise RuntimeError("The local alias does not point to the pulled image")
+        print(f"Loading verified selection {image} (Docker image ID {actual})", flush=True)
+    run("kind", "load", "docker-image", APP_IMAGE, "--name", NAME)
+
+
+def up(image: str | None = None) -> None:
     existing = run("kind", "get", "clusters", capture=True).splitlines()
     if CONFIG.exists() or NAME in existing:
         raise SystemExit("The lab cluster or its state already exists. Use check or explicitly run down first.")
@@ -112,8 +136,7 @@ def up() -> None:
     run("kind", "create", "cluster", "--name", NAME, "--kubeconfig", str(CONFIG),
         "--image", NODE, "--wait", "180s")
     CONFIG.chmod(0o600)
-    run("docker", "build", "--provenance=false", "-t", APP_IMAGE, ".")
-    run("kind", "load", "docker-image", APP_IMAGE, "--name", NAME)
+    stage_image(image)
     kube("apply", "-f", "k8s/namespace.yaml")
     install_secrets()
     kube("apply", "-f", "k8s/workloads.yaml")
@@ -176,13 +199,14 @@ def check() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("up", "check", "down"):
+    sub.add_parser("up").add_argument("--image", type=digest_reference, help="pull and test a registry image by digest instead of rebuilding")
+    for command in ("check", "down"):
         sub.add_parser(command)
     pwd = sub.add_parser("password")
     pwd.add_argument("user", choices=compose_lab.USERS)
     args = parser.parse_args()
     if args.command == "up":
-        up()
+        up(args.image)
     elif args.command == "check":
         check()
     elif args.command == "password":
