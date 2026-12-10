@@ -7,6 +7,18 @@ fixed-identity demo, then try the optional two-user sign-in lab.
 
 `Question → mock model → tool proposal → policy check → document reader (only if allowed)`
 
+## See the security boundary in 90 seconds
+
+[Read the walkthrough](docs/demo.md) · [Open the passing Kubernetes job](https://github.com/JacobYealy/agentguard/actions/runs/48558704116/job/149194861783)
+
+- **Allowed:** The Coastal reviewer can read the Coastal synthetic report.
+- **Denied:** A signed-in reader asks for the same report and receives HTTP 403.
+- **Blocked:** An unrelated Kubernetes workload resolves the document service
+  but can't connect to it once network policy is applied.
+
+No installation or account is needed to read the walkthrough. The lab runs
+with a mock model and synthetic data; it tests the controls around the model.
+
 ## Run locally
 
 Use Python 3.11 or newer. From the repository root:
