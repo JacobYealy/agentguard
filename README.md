@@ -60,18 +60,13 @@ of authentication.
 | --- | --- | --- |
 | 1. Beginner foundation | One FastAPI service, one mock model, one read-only tool, and two synthetic documents. No credentials, shared memory, or external services. | The handbook is allowed; the restricted report and unknown tools are denied without calling the reader. |
 | 2. Audit and alerts | Log authorization decisions and replay the audit log with a separate denial detector. | Allow and deny produce one event each; no-tool produces none. Only repeated denials for the same actor trigger an alert. |
-| 3. Simulate multiple users (current) | Sign in as two local Keycloak users. Verify tokens on the server, load document permissions separately, and keep answers stateless. | A user with access can read a report; another user asking the same question cannot. Revoking access blocks the next request. |
+| 3. Simulate multiple users | Sign in as two local Keycloak users. Verify tokens on the server, load document permissions separately, and keep answers stateless. | A user with access can read a report; another user asking the same question cannot. Revoking access blocks the next request. |
 | 4. Simulate an enterprise deployment | Separate the agent, policy check, and tool service. Add short-lived, scoped service credentials, and centralized audit logs. A real model adapter is optional; it gets no direct tool credentials. | A tool rejects requests outside their scope, including cross-tenant access, and refuses to act when authorization cannot be verified. CI runs those checks. |
 
-If persistent memory or answer caching is added, scope it to the user and tenant
-and recheck the current permissions on every source before reuse. Discard entries
-with missing source information. Add a regression test where an authorized user
-reads the report first, then an unauthorized user asks the same question. Repeat
-after access is revoked.
-
-This is a staged lab with synthetic data, not a production deployment. See
-[NIST's Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final)
-for the underlying resource-by-resource authorization principle.
+The container lab implements a [permission-aware answer cache](#permission-aware-memory).
+It deliberately does not add conversation history, cross-user sharing, or
+multi-source summaries. Those would need separate provenance and permission
+checks for every original source.
 
 ## Audit and alerts
 
@@ -190,6 +185,38 @@ tenant-specific reads, key separation, revocation, and the API response when
 its document service is unavailable. Unit tests check that wrong-scope, expired,
 and unverifiable grants never reach the document reader. Run the same check only against a disposable local lab; it
 briefly stops the document service and changes the demo reviewer's access.
+
+## Permission-aware memory
+
+The Compose and Kubernetes labs remember one-document answers in the API
+process. The plain Python beginner demo and standalone sign-in demo remain
+stateless. Each cache entry is tied to the **verified account, tenant, tool,
+and exact document**. The lab does not store prompts, credentials, raw tokens,
+or conversation history. It never loads memory into a model's context.
+
+1. Every request verifies the access token and reloads
+   the server's current permissions. A denial happens before cache access.
+2. The API mints a fresh scoped grant and asks the document service whether the
+   version it remembered is still current. The service checks the grant and
+   the exact record before it can reply “not modified.”
+3. The API may reuse the previous text only on an exact version match.
+   Changed text is fetched fresh. A missing or unavailable source, or a
+   failed grant check, never falls back to cached text.
+
+Try the same restricted report twice as the allowed reviewer. A successful
+response's `X-AgentGuard-Answer` header changes from `fresh` to
+`revalidated` on reuse. A different account with no access still receives
+403. Revoke access using the Compose command above and retry with the same
+session; the next request receives 403 even with a warm cache. With an allowed
+account, stopping the document service returns 503, not a saved answer.
+
+This is an in-process lab cache, not an offline store or a distributed
+memory system. It holds up to 128 entries eligible for reuse for 60 seconds
+from insertion, drops expired entries on cache access, and clears all entries
+on restart. Since an authorized source check still runs on every request, it
+saves returning the same document body, not the underlying record lookup.
+The public-facing API still sends `Cache-Control: no-store`. Revoking access
+does not erase content a user already received; this lab is for synthetic data.
 
 ## Run the local Kubernetes lab
 

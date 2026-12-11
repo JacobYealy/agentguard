@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from agentguard import documents, grants
+from agentguard.memory import document_etag
 
 
 @pytest.fixture
@@ -25,9 +26,11 @@ def lab(tmp_path):
     return key, private, public, TestClient(documents.create_document_app(public))
 
 
-def read(client, token=None, *, tenant="coastal", resource="restricted_report"):
-    return client.get("/document", params={"tenant_id": tenant, "document_id": resource},
-                      headers={"Authorization": f"Bearer {token}"} if token else {})
+def read(client, token=None, *, tenant="coastal", resource="restricted_report", etag=None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    if etag is not None:
+        headers["If-None-Match"] = etag
+    return client.get("/document", params={"tenant_id": tenant, "document_id": resource}, headers=headers)
 
 
 def test_same_document_id_is_tenant_specific(lab):
@@ -76,7 +79,31 @@ def test_denied_or_unverifiable_grant_never_reaches_storage(lab, monkeypatch, ca
         public.unlink()
     kind = "JWT" if case == "wrong-type" else grants.TOKEN_TYPE
     token = jwt.encode(claims, key, algorithm="EdDSA", headers={"typ": kind})
-    response = read(client, None if case == "missing" else token)
+    response = read(client, None if case == "missing" else token,
+                    etag=document_etag(documents.RECORDS["coastal"]["restricted_report"]))
     assert response.status_code == status
     assert "text" not in response.json()
     reader.assert_not_called()
+
+
+def test_service_checks_current_document_before_not_modified(lab, monkeypatch):
+    _, private, _, client = lab
+    token = grants.issue(private, actor=str(uuid4()), tenant="coastal",
+                         tool=grants.TOOL, document="restricted_report")
+    current = read(client, token)
+    assert current.status_code == 200
+    etag = current.headers["ETag"]
+    confirmed = read(client, token, etag=etag)
+    assert confirmed.status_code == 304
+    assert confirmed.content == b""
+    assert confirmed.headers["ETag"] == etag
+    assert confirmed.headers["Cache-Control"] == "no-store"
+
+    monkeypatch.setattr(documents, "read_record", lambda *_: "updated synthetic text")
+    updated = read(client, token, etag=etag)
+    assert updated.status_code == 200
+    assert updated.json() == {"text": "updated synthetic text"}
+    assert updated.headers["ETag"] != etag
+
+    monkeypatch.setattr(documents, "read_record", Mock(side_effect=KeyError))
+    assert read(client, token, etag=etag).status_code == 404
