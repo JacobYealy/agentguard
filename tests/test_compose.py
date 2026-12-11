@@ -5,6 +5,7 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from agentguard import api, compose, documents
+from agentguard.memory import ScopedMemory
 from agentguard.policy import RequestContext, ToolCall
 from lab import compose_lab
 
@@ -29,9 +30,10 @@ def test_compose_uses_fixed_addresses_and_same_public_issuer(monkeypatch):
     factory = Mock()
     monkeypatch.setattr(compose, "create_oidc_app", factory)
     assert compose.create_compose_app() is factory.return_value
-    factory.assert_called_once_with(
-        compose.POLICY_FILE, jwks_url=compose.INTERNAL_JWKS, scoped_reader=compose.read_remote_document,
-    )
+    factory.assert_called_once()
+    assert factory.call_args.args == (compose.POLICY_FILE,)
+    assert factory.call_args.kwargs["jwks_url"] == compose.INTERNAL_JWKS
+    assert isinstance(factory.call_args.kwargs["scoped_reader"], ScopedMemory)
 
 
 def test_volume_setup_is_idempotent_and_updates_one_grant(tmp_path, monkeypatch):

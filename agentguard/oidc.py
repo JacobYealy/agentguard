@@ -1,6 +1,5 @@
 """Opt-in loopback lab: verify Keycloak identity; authorize from a local policy."""
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -9,10 +8,10 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import OAuth2AuthorizationCodeBearer
 
-from agentguard.api import create_app
+from agentguard.api import ScopedReader, create_app
 from agentguard.demo import DOCUMENTS
 from agentguard.grants import TENANTS
-from agentguard.policy import RequestContext, ToolCall
+from agentguard.policy import RequestContext
 
 ISSUER = "http://127.0.0.1:8080/realms/agentguard"
 CLIENT_ID = "agentguard-docs"
@@ -60,7 +59,7 @@ def create_oidc_app(
     policy_file: Path = Path(".agentguard-lab/permissions.json"),
     *,
     jwks_url: str = f"{OIDC_ENDPOINT}/certs",
-    scoped_reader: Callable[[RequestContext, ToolCall], str] | None = None,
+    scoped_reader: ScopedReader | None = None,
 ) -> FastAPI:
     keys = jwt.PyJWKClient(jwks_url, timeout=2, lifespan=60)
 
@@ -95,7 +94,7 @@ def create_oidc_app(
     )
 
     @app.middleware("http")
-    async def disable_answer_caching(request, call_next):
+    async def disable_http_caching(request, call_next):
         response = await call_next(request)
         if request.url.path == "/ask":
             response.headers["Cache-Control"] = "no-store"

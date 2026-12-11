@@ -85,14 +85,25 @@ def main() -> None:
     assert ask(reviewer["id_token"]).status_code == 401
     allowed = ask(token)
     assert allowed.status_code == 200 and "Synthetic report" in allowed.json()["result"]
-    assert ask(reader).status_code == 403
+    assert allowed.headers["X-AgentGuard-Answer"] == "fresh"
+    repeated = ask(token)
+    assert repeated.status_code == 200 and repeated.json() == allowed.json()
+    assert repeated.headers["X-AgentGuard-Answer"] == "revalidated"
+    assert repeated.headers["Cache-Control"] == "no-store"
+
+    denied = ask(reader)
+    assert denied.status_code == 403 and "result" not in denied.json()
+    assert "X-AgentGuard-Answer" not in denied.headers
     inland = ask(partner)
     assert inland.status_code == 200 and inland.json()["result"].startswith("Inland synthetic report")
     assert allowed.json()["result"] != inland.json()["result"]
+    assert inland.headers["X-AgentGuard-Answer"] == "fresh"
     assert ask(token, "Read the restricted report for inland").json()["result"] == allowed.json()["result"]
     compose("run", "--rm", "-T", "--no-deps", "setup", "revoke-report")
     try:
-        assert ask(token).status_code == 403
+        revoked = ask(token)
+        assert revoked.status_code == 403 and "result" not in revoked.json()
+        assert "X-AgentGuard-Answer" not in revoked.headers
         assert ask(token, "Read the handbook").status_code == 200
     finally:
         compose("run", "--rm", "-T", "--no-deps", "setup", "restore-report")
@@ -107,13 +118,17 @@ def main() -> None:
             "from pathlib import Path; p = Path('/var/lib/agentguard'); "
             "assert (p / 'verification/grant-public.pem').is_file(); "
             "assert not (p / 'signing/grant-private.pem').exists()")
-    compose("stop", "documents")
+    assert ask(token).status_code == 200
+    assert ask(token).headers["X-AgentGuard-Answer"] == "revalidated"
+    compose("stop", "-t", "2", "documents")
     try:
-        assert ask(token).status_code == 503
+        unavailable = ask(token)
+        assert unavailable.status_code == 503 and "result" not in unavailable.json()
         assert ask(reader).status_code == 403
     finally:
         compose("start", "documents")
-    print("Compose smoke passed: real sign-in, tenant-specific records, revocation, key separation, and tool outage.")
+    print("Compose smoke passed: repeated answer revalidated; different account and revoked access denied; "
+          "tenant-specific records, key separation, and no stale answer during a tool outage.")
 
 
 if __name__ == "__main__":

@@ -185,7 +185,7 @@ def check() -> None:
     with forward("api", 8000), forward("keycloak", 8080):
         config = wait_for_provider()
         for user, expected, starts in (
-            ("reader", 403, None), ("reviewer", 200, "Synthetic report"),
+            ("reviewer", 200, "Synthetic report"), ("reader", 403, None),
             ("partner", 200, "Inland synthetic report"),
         ):
             token = sign_in(user, config, password=password(user))["access_token"]
@@ -193,7 +193,14 @@ def check() -> None:
             assert response.status_code == expected, (user, response.status_code)
             if starts:
                 assert response.json()["result"].startswith(starts)
+                repeated = ask(token)
+                assert repeated.status_code == 200 and repeated.json() == response.json()
+                assert repeated.headers["X-AgentGuard-Answer"] == "revalidated"
+            else:
+                assert "result" not in response.json()
+                assert "X-AgentGuard-Answer" not in response.headers
         print("Real Keycloak sign-in: reader denied; both reviewers read only their tenant's report.")
+        print("Repeated authorized reads revalidated the cached answer for each account and tenant.")
 
 
 def main() -> None:

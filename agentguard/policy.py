@@ -1,8 +1,11 @@
 """Authorize a proposed tool call before touching the tool or its data."""
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 from agentguard.audit import record_decision
+
+Result = TypeVar("Result")
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,8 +28,8 @@ class PolicyDenied(Exception):
 def execute_tool(
     call: ToolCall,
     context: RequestContext,
-    read_document: Callable[[str], str],
-) -> str:
+    read_document: Callable[[str], Result],
+) -> Result:
     if call.name != "read_document":
         record_decision(
             actor_id=context.actor_id, tool="unknown_tool",
