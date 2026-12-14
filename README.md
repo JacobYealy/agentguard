@@ -68,6 +68,27 @@ It deliberately does not add conversation history, cross-user sharing, or
 multi-source summaries. Those would need separate provenance and permission
 checks for every original source.
 
+## Try the approval lab
+
+Run `python -m agentguard.approval_lab` to review a synthetic email draft,
+including its recipient, subject, body, and attachment name and text. Type
+`Approve` to queue exactly that draft in an in-memory fake outbox. Any other
+response leaves the outbox empty. No email is sent, and no credentials or
+services are needed.
+
+Run `python -m agentguard.approval_lab --edit-after-approval` to see an
+unreviewed edit blocked. Approval belongs to the server-staged revision and its
+SHA-256 fingerprint, expires after 60 seconds, and can be used only once.
+Changing the draft resets the approval, even if the original text is restored.
+The write accepts a revision reference and uses the staged payload rather than
+any replacement text from the caller. The approval check and fake write run
+under the same lock, so concurrent attempts cannot enqueue twice.
+
+This one-shot local demo uses a fixed requester and a separate same-tenant
+reviewer for the terminal prompt. It does not add an API route, production
+identity or approval service, durable storage, or an email integration. Run it
+again for a fresh workflow.
+
 ## Audit and alerts
 
 The command above prints one JSON audit event per tool authorization decision to
