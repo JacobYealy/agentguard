@@ -41,6 +41,16 @@ a caller still needs a valid document grant.
 | 0:55–1:15 | An unrelated pod reaches the service before policy, then resolves the same address but can't connect after policy. The API can reach it, but a read without a valid grant still gets HTTP 401. | Network reachability and permission to read a record are separate checks. |
 | 1:15–1:30 | Close with what the test doesn't prove. | The lab uses a mock model and synthetic data. It shows enforcement around a proposed action, not that a real model resists prompt injection or that every way to leak data is blocked. |
 
+## Two more controls you can review without installing anything
+
+| If this changes… | What the lab verifies |
+| --- | --- |
+| A reviewer loses access after the restricted answer is cached. | The same signed-in session gets HTTP 403, not the cached answer. The [Compose test](../lab/smoke_compose.py) also checks that a document-service outage returns HTTP 503 instead of stale text. [Permission-aware cache PR](https://github.com/JacobYealy/agentguard/pull/10). |
+| A draft changes after a person approves it. | The old approval cannot write to the fake outbox. An unchanged, approved draft is queued once; replay adds nothing. See the [offline approval tests](../tests/test_approval_lab.py) and [mock write approval PR](https://github.com/JacobYealy/agentguard/pull/11). |
+
+The cache cannot retract an answer someone already received. The approval lab is
+separate from the Kubernetes demo above and never sends real email.
+
 ## Run it yourself before recording
 
 Follow the [local lab prerequisites](../README.md#run-the-local-kubernetes-lab).
