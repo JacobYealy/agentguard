@@ -120,8 +120,11 @@ to independently verified identity before evaluating its document permissions.
 
 ## Audit and alerts
 
-The command above prints one JSON audit event per tool authorization decision to
-standard output. No proposed tool means no audit event.
+The local FastAPI command in [Run locally](#run-locally), with
+`--log-config logging.json`, prints one JSON audit event per tool authorization
+decision to standard output. No proposed tool means no audit event. The separate
+stdio MCP server writes its audit decision events to standard error; its
+standard output carries only MCP protocol messages.
 
 ### What one decision records
 
