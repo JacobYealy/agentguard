@@ -89,10 +89,42 @@ reviewer for the terminal prompt. It does not add an API route, production
 identity or approval service, durable storage, or an email integration. Run it
 again for a fresh workflow.
 
+## Try the read-only MCP lab
+
+Use a real Model Context Protocol client to discover and call one tool over
+standard input/output. From the repository root:
+
+```sh
+python -m pip install -e '.[mcp]'
+python -m lab.mcp_demo
+```
+
+The client calls `read_document` with the same `restricted_report` ID for
+three synthetic identities. The Coastal reviewer gets the Coastal report, the
+Coastal reader is denied, and the Inland partner gets only the Inland report.
+The demo then revokes the reviewer's access and retries in the **same MCP
+session**. The next read is denied. There is no cache in this lab.
+
+A trusted local launcher chooses the synthetic identity and policy file before
+starting each process. The tool accepts only a document ID. It reloads the
+same tenant-scoped policy format and uses the same server-side authorization
+check as the existing lab; callers cannot pass their own role or tenant in tool
+arguments. CI exercises discovery, tenant separation, denial, and revocation
+through an actual MCP client and server subprocess.
+
+This is a separate, opt-in local demo. It does not open a port, use Keycloak,
+mint service grants, or require a model or API key. It is not remote multi-user
+authentication: anyone who controls the local launcher or its policy file can
+choose a fictional identity. A hosted version would need to bind each request
+to independently verified identity before evaluating its document permissions.
+
 ## Audit and alerts
 
-The command above prints one JSON audit event per tool authorization decision to
-standard output. No proposed tool means no audit event.
+The local FastAPI command in [Run locally](#run-locally), with
+`--log-config logging.json`, prints one JSON audit event per tool authorization
+decision to standard output. No proposed tool means no audit event. The separate
+stdio MCP server writes its audit decision events to standard error; its
+standard output carries only MCP protocol messages.
 
 ### What one decision records
 
