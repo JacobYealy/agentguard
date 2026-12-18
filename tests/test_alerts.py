@@ -60,3 +60,16 @@ def test_cli_reports_bad_rows_without_echoing_input():
     assert json.loads(run.stdout)["actor_id"] == "reader-a"
     assert run.stderr == "Ignored 3 invalid audit row(s).\n"
     assert "private-input" not in run.stdout + run.stderr
+
+
+def test_mixed_audit_stream_keeps_legacy_denial_count():
+    new_deny = {**json.loads(event(2)), "event": "authorization_decision", "request_id": "demo-id"}
+    results = [
+        json.dumps({"event": "read_result", "actor_id": "reader-a", "tool": "read_document",
+                    "timestamp": "2026-01-01T00:00:01Z", "request_id": "another-id", "result": status})
+        for status in ("completed", "unavailable", "failed")
+    ]
+    alerts, skipped = detect_bursts([event(0), *results, json.dumps(new_deny), event(3)])
+    assert skipped == 0
+    assert [alert["denial_count"] for alert in alerts] == [3]
+    assert detect_bursts([*results, event(0), event(1)]) == ([], 0)

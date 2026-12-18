@@ -59,7 +59,7 @@ of authentication.
 | Stage | What changes | How we know it works |
 | --- | --- | --- |
 | 1. Beginner foundation | One FastAPI service, one mock model, one read-only tool, and two synthetic documents. No credentials, shared memory, or external services. | The handbook is allowed; the restricted report and unknown tools are denied without calling the reader. |
-| 2. Audit and alerts | Log authorization decisions and replay the audit log with a separate denial detector. | Allow and deny produce one event each; no-tool produces none. Only repeated denials for the same actor trigger an alert. |
+| 2. Audit and alerts | Log authorization and read results; replay decisions with a separate denial detector. | An allow and its read result share a request ID; a denial has no read result. Only repeated denials for the same actor trigger an alert. |
 | 3. Simulate multiple users | Sign in as two local Keycloak users. Verify tokens on the server, load document permissions separately, and keep answers stateless. | A user with access can read a report; another user asking the same question cannot. Revoking access blocks the next request. |
 | 4. Simulate an enterprise deployment | Separate the agent, policy check, and tool service. Add short-lived, scoped service credentials, and centralized audit logs. A real model adapter is optional; it gets no direct tool credentials. | A tool rejects requests outside their scope, including cross-tenant access, and refuses to act when authorization cannot be verified. CI runs those checks. |
 
@@ -121,32 +121,29 @@ to independently verified identity before evaluating its document permissions.
 ## Audit and alerts
 
 The local FastAPI command in [Run locally](#run-locally), with
-`--log-config logging.json`, prints one JSON audit event per tool authorization
-decision to standard output. No proposed tool means no audit event. The separate
-stdio MCP server writes its audit decision events to standard error; its
-standard output carries only MCP protocol messages.
+`--log-config logging.json`, prints JSON audit events to standard output.
+The stdio MCP lab writes these events to standard error; its standard output
+carries only MCP protocol messages.
 
-### What one decision records
+### What the events prove
 
-Emit one event when the server makes a tool authorization decision, before any
-allowed tool runs. Use the server's UTC clock and trusted actor ID. A decision
-to allow a tool call is not evidence that the tool ran successfully.
+| Event | When it is written | What to look for |
+| --- | --- | --- |
+| `authorization_decision` | Before calling the reader | `outcome` is `allow` or `deny`; a fixed `reason_code` explains why. |
+| `read_result` | After an authorized reader returns or raises an exception | `result` is `completed`, `unavailable` (known source error), or `failed` (unexpected reader error). |
 
-Example denied event (synthetic):
+Pair the two rows using their server-generated `request_id`. A denial has no
+read result because the reader was never called. Requests that do not reach
+tool authorization, including questions with no proposed tool, do not get a
+pair. A missing result after an allow is not evidence of success. Even a
+`completed` result means only that the reader returned on the server, not that
+the client received the response.
 
-```json
-{
-  "timestamp": "2026-01-01T12:00:00Z",
-  "actor_id": "demo-reader",
-  "tool": "read_document",
-  "outcome": "deny",
-  "reason_code": "document_not_allowed"
-}
-```
-
-Use fixed reason codes rather than free-form messages. For unknown tools, record
-a fixed label such as `unknown_tool` instead of logging model-generated input.
-Keep tool arguments and raw prompts out of the event.
+Audit rows use a UTC timestamp, trusted actor ID, and a fixed tool label
+(`unknown_tool` for unknown proposals). They do not contain prompts, document
+IDs or contents, credentials, caller-supplied IDs, or exception messages.
+The denial detector still accepts historical decision rows and ignores result
+rows.
 
 ### Try the denial detector locally
 

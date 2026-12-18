@@ -7,11 +7,10 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 from fastapi import FastAPI
 
-from agentguard.api import DocumentUnavailable
 from agentguard.grants import PRIVATE_KEY_FILE, GrantUnavailable, issue
 from agentguard.memory import ScopedMemory, SourceDocument, document_etag
 from agentguard.oidc import create_oidc_app
-from agentguard.policy import RequestContext, ToolCall
+from agentguard.policy import DocumentUnavailable, RequestContext, ToolCall
 
 POLICY_FILE = Path("/var/lib/agentguard/policy/permissions.json")
 INTERNAL_JWKS = "http://keycloak:8080/realms/agentguard/protocol/openid-connect/certs"

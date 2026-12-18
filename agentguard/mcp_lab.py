@@ -11,7 +11,7 @@ from mcp.server.stdio import stdio_server
 
 from agentguard.documents import read_record
 from agentguard.oidc import load_permissions
-from agentguard.policy import PolicyDenied, ToolCall, execute_tool
+from agentguard.policy import DocumentUnavailable, PolicyDenied, ToolCall, execute_tool
 
 TOOL = "read_document"
 ACTORS = ("coastal-reviewer", "coastal-reader", "inland-partner")
@@ -61,14 +61,19 @@ def create_server(actor: str, policy_file: Path) -> Server:
             if context.tenant_id is None:
                 return _error("Policy unavailable")
             tenant = context.tenant_id
-            text = execute_tool(
-                ToolCall(TOOL, document), context, lambda doc: read_record(tenant, doc),
-            )
+
+            def read_allowed(doc: str) -> str:
+                try:
+                    return read_record(tenant, doc)
+                except KeyError as exc:
+                    raise DocumentUnavailable from exc
+
+            text = execute_tool(ToolCall(TOOL, document), context, read_allowed)
         except PolicyDenied:
             return _error("Tool call denied")
         except HTTPException as exc:
             return _error("Tool call denied" if exc.status_code == 403 else "Policy unavailable")
-        except KeyError:
+        except DocumentUnavailable:
             return _error("Document unavailable")
         return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
 
