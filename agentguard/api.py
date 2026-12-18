@@ -7,14 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentguard.demo import DEMO_CONTEXT, propose_tool_call, read_document
 from agentguard.memory import DocumentAnswer
-from agentguard.policy import PolicyDenied, RequestContext, ToolCall, execute_tool
+from agentguard.policy import DocumentUnavailable, PolicyDenied, RequestContext, ToolCall, execute_tool
 
 
 ScopedReader = Callable[[RequestContext, ToolCall], str | DocumentAnswer]
-
-
-class DocumentUnavailable(Exception):
-    """The configured reader could not return a document."""
 
 
 class AskRequest(BaseModel):

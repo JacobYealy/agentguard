@@ -18,13 +18,20 @@ def _denial_events(lines: Iterable[str]) -> tuple[list[tuple[datetime, str]], in
             continue
         try:
             event = json.loads(line)
-            if not isinstance(event, dict) or event.get("outcome") not in ("allow", "deny"):
+            if not isinstance(event, dict):
                 raise ValueError
             actor_id = event.get("actor_id")
             if not isinstance(actor_id, str) or not actor_id.strip():
                 raise ValueError
             timestamp = datetime.fromisoformat(event["timestamp"])
             if timestamp.utcoffset() is None:
+                raise ValueError
+            kind = event.get("event", "authorization_decision")  # Legacy decision rows had no type.
+            if kind == "read_result":
+                if event.get("result") not in ("completed", "unavailable", "failed"):
+                    raise ValueError
+                continue
+            if kind != "authorization_decision" or event.get("outcome") not in ("allow", "deny"):
                 raise ValueError
         except (KeyError, TypeError, ValueError, OverflowError):
             skipped += 1
