@@ -118,6 +118,20 @@ authentication: anyone who controls the local launcher or its policy file can
 choose a fictional identity. A hosted version would need to bind each request
 to independently verified identity before evaluating its document permissions.
 
+## Try the secure RAG lab
+
+Run `python -m agentguard.rag_lab` to ask the same planning question as three
+synthetic actors across two tenants. The answer includes citations to authorized
+source passages. A reviewer sees two documents, a lower-permission reader
+sees only the handbook, and the other tenant sees its own records. Revoking a
+permission changes the next answer on the same RAG instance.
+
+This offline lab filters before reading or ranking, reuses exact-document
+authorization, and rechecks every selected citation's current permission and
+content version before composition. It uses deterministic lexical retrieval and
+a mock extractive composer, not a vector database, real model or hosted API.
+Read the [secure RAG walkthrough and limits](docs/secure-rag.md).
+
 ## Audit and alerts
 
 The local FastAPI command in [Run locally](#run-locally), with
