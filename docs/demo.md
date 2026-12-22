@@ -51,6 +51,16 @@ a caller still needs a valid document grant.
 The cache cannot retract an answer someone already received. The approval lab is
 separate from the Kubernetes demo above and never sends real email.
 
+## Follow-up: multi-source retrieval
+
+[Secure RAG walkthrough](secure-rag.md): the same planning question returns two
+authorized Coastal documents for the reviewer, only one for the reader,
+and distinct Inland evidence for the Inland partner. Revoke the reviewer's
+report permission and the next result includes only the handbook. Each
+citation is checked against the current policy and source version. The lab
+uses synthetic data and deterministic retrieval/composition; it makes no
+real-model security or hosted-RAG claim.
+
 ## Run it yourself before recording
 
 Follow the [local lab prerequisites](../README.md#run-the-local-kubernetes-lab).
